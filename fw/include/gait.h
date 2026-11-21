@@ -18,12 +18,14 @@ struct Wave {
     uint8_t periodDivider; // 1 = gait period, 2 = half period
 };
 
-// Kame::walk: x_amp 15, z_amp 20, ap 20, hi 10, front_x 12.
+// Kame::walk: x_amp 15, z_amp 20, ap 20, front_x 12. WalkHeight was 10 in the
+// original (body close to the ground); Home uses 35.
+constexpr float WalkHeight = 25;
 constexpr Wave WalkWaves[Count] = {
-    {90 + 20 - 12, 15, 90, 1}, {90 - 20 + 12, 15, 90, 1},
-    {90 - 10, 20, 270, 2},     {90 + 10, 20, 90, 2},
-    {90 - 20 - 12, 15, 270, 1}, {90 + 20 + 12, 15, 270, 1},
-    {90 + 10, 20, 90, 2},      {90 - 10, 20, 270, 2},
+    {90 + 20 - 12, 15, 90, 1},      {90 - 20 + 12, 15, 90, 1},
+    {90 - WalkHeight, 20, 270, 2},  {90 + WalkHeight, 20, 90, 2},
+    {90 - 20 - 12, 15, 270, 1},     {90 + 20 + 12, 15, 270, 1},
+    {90 + WalkHeight, 20, 90, 2},   {90 - WalkHeight, 20, 270, 2},
 };
 
 // Kame::turnR / Kame::turnL: x_amp 15, z_amp 15, ap 15, hi 23.

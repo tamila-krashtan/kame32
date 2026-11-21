@@ -70,7 +70,7 @@ constexpr GaitServo GaitServos[] = {
 };
 static_assert(sizeof(GaitServos) / sizeof(GaitServos[0]) == 8);
 constexpr uint16_t GaitCenterUs = 1500;
-constexpr uint32_t GaitWalkPeriodMs = 1000; // one full step cycle
+constexpr uint32_t GaitWalkPeriodMs = 650;  // one full step cycle
 constexpr uint32_t GaitTurnPeriodMs = 1000;
 constexpr uint32_t GaitHomeMoveMs = 500;    // smooth move into the home pose
 constexpr uint32_t GaitTickMs = 20;
