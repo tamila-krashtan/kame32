@@ -60,6 +60,25 @@ release after two seconds without a keepalive. The PWM debug profile holds
 the last pulse widths until STOP. BLE and Wi-Fi share the same outputs, so
 use one controller at a time.
 
+## Gaits: home, walk, turn
+
+The servo web page has **Home**, **Walk**, **Turn left** and **Turn right**
+buttons. Over BLE, send `GAIT HOME`, `GAIT WALK`, `GAIT LEFT` or `GAIT RIGHT`
+to RX. The gaits are ported from `../code/lib/Kame/kame.cpp`.
+
+- **Home** moves to the standing pose over 0.5 s and holds it. If outputs were
+  off, it jumps straight there.
+- **Walk** and **Turn** run until Home, STOP, a slider/SET/Pose command, or
+  the two-second timeout. Keep the page visible (or send PING over BLE).
+- Gait positions are clamped to each servo's saved limits.
+
+The original Kame servo numbering is mapped to channels in
+`config::GaitServos` in `include/config.h`. For each servo, set `direction`
+to `-1` if it moves the wrong way and `trimUs` to correct the centre (about
+11 µs per degree). `GaitWalkPeriodMs` and `GaitTurnPeriodMs` set the step
+speed. Test new settings with the robot lifted off the ground: check Home
+first, then Walk and Turn.
+
 ## Startup RGB LED
 
 The onboard RGB LED (GPIO8) shows dim blue during initialization. Once BLE
@@ -145,6 +164,7 @@ any nearby client can connect and command the servos. No Bluetooth Classic/SPP.
 | `PING` | Keep active outputs alive; response `OK PONG` |
 | `RANGE` | Read cached distance: `OK RANGE <n> mm`; ERR if disabled, missing/faulty, or unavailable; does not refresh servo timeout |
 | `BATTERY` | Read cached voltage: `OK BATTERY <n> mV`; ERR if disabled or unavailable; does not refresh servo timeout |
+| `GAIT HOME` / `WALK` / `LEFT` / `RIGHT` | Start a gait (see Gaits); response `OK GAIT` |
 | `STOP` | Disable all outputs immediately when processed |
 
 Commands use physical PCA9685 channels 0–4 and 12–14 with PWM at 50 Hz.

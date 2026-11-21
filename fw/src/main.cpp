@@ -11,6 +11,7 @@
 #include <atomic>
 #include "config.h"
 #include "servo_page.h"
+#include "gait.h"
 
 // BLE callbacks only enqueue data; loop owns I2C, PWM and status notifications.
 static_assert(config::ServoCount == 8, "The BLE pose format requires eight servos");
@@ -22,10 +23,10 @@ struct Command {
     };
 };
 QueueHandle_t commands;
-enum class WebAction : uint8_t { Set, Stop, Hold };
+enum class WebAction : uint8_t { Set, Stop, Hold, Gait };
 struct WebCommand {
     WebAction action;
-    uint8_t channel = 0;
+    uint8_t channel = 0; // gait::Mode for WebAction::Gait
     uint16_t pulse = 0;
 };
 QueueHandle_t webCommands;
@@ -106,10 +107,14 @@ void startupLed(uint8_t red, uint8_t green, uint8_t blue) {
     if (config::StartupLedEnabled) rgbLedWrite(RGB_BUILTIN, red, green, blue);
 }
 char lastStatus[64] = "BOOT";
+gait::Mode gaitMode = gait::Mode::None;
+uint32_t gaitStart = 0, lastGaitTick = 0;
+uint16_t homeFrom[gait::Count] = {};
 
 void stopOutputs() {
     digitalWrite(config::OutputEnable, HIGH);
     webHolding = false;
+    gaitMode = gait::Mode::None;
     if (pcaReady) {
         for (uint8_t i = 0; i < 16; ++i) pwm.setPWM(i, 0, 4096);
     }
@@ -335,6 +340,50 @@ void enableOutputs(bool fromWeb = false) {
     }
 }
 
+uint16_t gaitPulse(uint8_t index, float angle) {
+    const auto &servo = config::GaitServos[index];
+    const float us = config::GaitCenterUs + servo.trimUs + servo.direction * (angle - 90.0f) *
+        (config::MaxPulseUs - config::MinPulseUs) / 180.0f;
+    const auto &limit = servoLimits.channel[servo.servo.channel];
+    return constrain(lroundf(us), static_cast<long>(limit.minimum), static_cast<long>(limit.maximum));
+}
+
+// Writes the current gait frame. Returns false if the gait ended or an I2C write failed.
+bool gaitTick() {
+    const uint32_t now = millis();
+    lastGaitTick = now;
+    const uint32_t elapsed = now - gaitStart;
+    if (gaitMode == gait::Mode::Home) {
+        const float progress = config::GaitHomeMoveMs ? min(1.0f, float(elapsed) / config::GaitHomeMoveMs) : 1.0f;
+        for (uint8_t i = 0; i < gait::Count; ++i) {
+            const uint16_t target = gaitPulse(i, gait::HomePose[i]);
+            const uint16_t pulse = homeFrom[i] ? lroundf(homeFrom[i] + (target - float(homeFrom[i])) * progress)
+                                               : target;
+            if (!writeServo(config::GaitServos[i].servo.channel, pulse)) return false;
+        }
+        if (progress >= 1.0f) gaitMode = gait::Mode::None; // hold the home pose
+        return true;
+    }
+    const uint32_t period = gaitMode == gait::Mode::Walk ? config::GaitWalkPeriodMs : config::GaitTurnPeriodMs;
+    float angles[gait::Count];
+    bool update[gait::Count];
+    if (!gait::periodic(gaitMode, elapsed, period, angles, update)) return false;
+    for (uint8_t i = 0; i < gait::Count; ++i) {
+        if (update[i] && !writeServo(config::GaitServos[i].servo.channel, gaitPulse(i, angles[i]))) return false;
+    }
+    return true;
+}
+
+bool startGait(gait::Mode mode, bool fromWeb) {
+    if (!pcaReady) return false;
+    for (uint8_t i = 0; i < gait::Count; ++i) homeFrom[i] = pulses[config::GaitServos[i].servo.channel];
+    gaitMode = mode;
+    gaitStart = millis();
+    if (!gaitTick()) return false;
+    enableOutputs(fromWeb);
+    return true;
+}
+
 void processPose(const uint8_t *pose) {
     bool allZero = true;
     for (uint8_t i = 0; i < config::ServoCount; ++i) allZero &= pose[i] == 0;
@@ -344,6 +393,7 @@ void processPose(const uint8_t *pose) {
         return;
     }
     if (!pcaReady) { reply("ERR PCA9685 missing"); return; }
+    gaitMode = gait::Mode::None;
     for (uint8_t i = 0; i < config::ServoCount; ++i) {
         const uint8_t position = pose[i] == 0 ? 0 : pose[i] - 1;
         const uint16_t requested = config::MinPulseUs +
@@ -360,6 +410,8 @@ void processPose(const uint8_t *pose) {
 void processCommand(const char *text) {
     unsigned channel, pulse;
     char extra;
+    char gaitName[8];
+    gait::Mode mode;
     // A trailing newline is allowed; any other extra token is rejected.
     if (strcmp(text, "STOP") == 0 || strcmp(text, "STOP\n") == 0) {
         stopOutputs();
@@ -389,12 +441,18 @@ void processCommand(const char *text) {
                pulse <= config::MaxPulseUs) {
         if (!servoLimits.channel[channel].allows(pulse)) { reply("ERR servo limits"); return; }
         if (!pcaReady) { reply("ERR PCA9685 missing"); return; }
+        gaitMode = gait::Mode::None;
         if (writeServo(channel, pulse)) {
             enableOutputs();
             reply("OK SET");
         }
+    } else if (sscanf(text, "GAIT %7s %c", gaitName, &extra) == 1) {
+        for (char *ch = gaitName; *ch; ++ch) *ch = tolower(static_cast<unsigned char>(*ch));
+        if (!gait::parse(gaitName, mode)) reply("ERR use GAIT HOME / WALK / LEFT / RIGHT");
+        else if (!pcaReady) reply("ERR PCA9685 missing");
+        else if (startGait(mode, false)) reply("OK GAIT");
     } else {
-        reply("ERR use SET ch us / STOP / PING / RANGE / BATTERY");
+        reply("ERR use SET ch us / GAIT name / STOP / PING / RANGE / BATTERY");
     }
 }
 
@@ -601,6 +659,14 @@ void serveWifi(void *) {
         }
         submit({WebAction::Set, static_cast<uint8_t>(channel), static_cast<uint16_t>(pulse)});
     });
+    server.on("/gait", HTTP_POST, [&] {
+        gait::Mode mode;
+        if (!gait::parse(server.arg("plain").c_str(), mode)) {
+            server.send(400);
+            return;
+        }
+        submit({WebAction::Gait, static_cast<uint8_t>(mode)});
+    });
     server.on("/stop", HTTP_POST, [&] { submit({WebAction::Stop}); });
     server.on("/hold", HTTP_POST, [&] { submit({WebAction::Hold}); });
     IPAddress lastIp;
@@ -787,8 +853,12 @@ void loop() {
     if (webCommands && !stopRequested.load() && xQueueReceive(webCommands, &webCommand, 0) == pdTRUE) {
         switch (webCommand.action) {
             case WebAction::Set:
+                gaitMode = gait::Mode::None;
                 if (pcaReady && servoLimits.channel[webCommand.channel].allows(webCommand.pulse) &&
                     writeServo(webCommand.channel, webCommand.pulse)) enableOutputs(true);
+                break;
+            case WebAction::Gait:
+                startGait(static_cast<gait::Mode>(webCommand.channel), true);
                 break;
             case WebAction::Stop:
                 stopOutputs();
@@ -798,6 +868,7 @@ void loop() {
                 break;
         }
     }
+    if (gaitMode != gait::Mode::None && active && millis() - lastGaitTick >= config::GaitTickMs) gaitTick();
     if (!debugHoldPwm && active && ((!webHolding && !connected.load()) ||
                                    millis() - lastCommand > config::TimeoutMs)) {
         stopOutputs();

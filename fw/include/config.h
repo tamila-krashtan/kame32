@@ -52,6 +52,28 @@ constexpr bool isServoChannel(unsigned channel) {
 }
 constexpr uint16_t MinPulseUs = 500;
 constexpr uint16_t MaxPulseUs = 2500;
+
+// Gaits (include/gait.h). Index order is the original Kame numbering, top view,
+// front up (see ../code/src/calibration.cpp):
+//   (2)LFF (0)LFC  front  (1)RFC (3)RFF
+//   (6)LBF (4)LBC  back   (5)RBC (7)RBF
+// Angle 90 maps to 1500 µs + trimUs; one degree is about 11.1 µs.
+// Set direction to -1 for a servo that moves the wrong way in the home pose.
+struct GaitServo {
+    ServoLocation servo;
+    int8_t direction;
+    int16_t trimUs;
+};
+constexpr GaitServo GaitServos[] = {
+    {LFC, 1, 0}, {RFC, 1, 0}, {LFF, 1, 0}, {RFF, 1, 0},
+    {LBC, 1, 0}, {RBC, 1, 0}, {LBF, 1, 0}, {RBF, 1, 0},
+};
+static_assert(sizeof(GaitServos) / sizeof(GaitServos[0]) == 8);
+constexpr uint16_t GaitCenterUs = 1500;
+constexpr uint32_t GaitWalkPeriodMs = 1000; // one full step cycle
+constexpr uint32_t GaitTurnPeriodMs = 1000;
+constexpr uint32_t GaitHomeMoveMs = 500;    // smooth move into the home pose
+constexpr uint32_t GaitTickMs = 20;
 constexpr uint16_t PwmHz = 50;
 constexpr uint32_t TimeoutMs = 2000;
 constexpr char DeviceName[] = "Kame32";

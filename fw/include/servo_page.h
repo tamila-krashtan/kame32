@@ -16,12 +16,16 @@ nav{margin-bottom:1rem}a{color:#23654e}
 .bounds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
 .bounds label{border:0;padding:.25rem 0 .65rem}.bounds input{font:inherit}
 #save{background:#23654e;margin-top:1rem}
+.gaits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.75rem 0}
+.gaits button{background:#23654e}
 @media(max-width:420px){.bounds{grid-template-columns:1fr;gap:0}}
 </style><main>
 )HTML";
 
 constexpr char ServoPageStart[] = R"HTML(<h1>Kame32 Servo Control</h1>
 <nav><a href="/limits">Servo limits</a></nav><button id="stop">STOP · Release servos</button>
+<div class="gaits"><button data-gait="home">Home</button><button data-gait="walk">Walk</button>
+<button data-gait="left">Turn left</button><button data-gait="right">Turn right</button></div>
 <p id="status" aria-live="polite">Move a slider to set its pulse width.</p><section>
 )HTML";
 
@@ -57,7 +61,7 @@ form.addEventListener('submit', async event => {
 constexpr char ServoPageEnd[] = R"HTML(</section></main><script>
 const pending = new Map();
 const status = document.querySelector('#status');
-let busy = false, holding = false, stopPending = false;
+let busy = false, holding = false, stopPending = false, gaitPending = null;
 
 async function send(path, body = '') {
   const response = await fetch(path, {method: 'POST', headers: {'X-Kame32-Control': '1'},
@@ -69,12 +73,18 @@ async function flush() {
   if (busy) return;
   busy = true;
   try {
-    while (stopPending || pending.size) {
+    while (stopPending || gaitPending || pending.size) {
       if (stopPending) {
         stopPending = false;
         holding = false;
         await send('/stop');
         status.textContent = 'Stop sent.';
+      } else if (gaitPending) {
+        const gait = gaitPending;
+        gaitPending = null;
+        await send('/gait', gait);
+        holding = true;
+        status.textContent = `Gait: ${gait}. Sliders do not follow gait positions.`;
       } else {
         const [channel, {pulse, location}] = pending.entries().next().value;
         pending.delete(channel);
@@ -86,10 +96,11 @@ async function flush() {
   } catch {
     holding = false;
     pending.clear();
+    gaitPending = null;
     status.textContent = 'Command failed. Check the Wi-Fi connection and try again.';
   } finally {
     busy = false;
-    if (stopPending || pending.size) flush();
+    if (stopPending || gaitPending || pending.size) flush();
   }
 }
 
@@ -100,9 +111,15 @@ document.querySelectorAll('input[data-channel]').forEach(slider => slider.addEve
 }));
 document.querySelector('#stop').onclick = () => {
   pending.clear();
+  gaitPending = null;
   stopPending = true;
   flush();
 };
+document.querySelectorAll('button[data-gait]').forEach(button => button.onclick = () => {
+  pending.clear();
+  gaitPending = button.dataset.gait;
+  flush();
+});
 setInterval(async () => {
   if (!holding || busy || document.hidden) return;
   busy = true;
