@@ -79,6 +79,7 @@ constexpr uint32_t GaitTickMs = 20;
 constexpr uint16_t PwmHz = 50;
 constexpr uint32_t TimeoutMs = 2000;
 constexpr char DeviceName[] = "Kame32";
+constexpr char Hostname[] = "kame32"; // Wi-Fi/DHCP name and mDNS: http://kame32.local/
 constexpr char ServiceUuid[] = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 constexpr char RxUuid[] = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
 constexpr char TxUuid[] = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";

@@ -45,7 +45,8 @@ ESP32 stores the credentials in nonvolatile flash and reconnects after a reboot.
 Leave the password blank for an open network.
 
 Once the ESP32 joins, the app shows its local address and enables **Open servo
-web page**. Use **Check Wi-Fi status** after reconnecting over BLE. The page
+web page**. The page is also at http://kame32.local/ (mDNS; set `Hostname` in
+`include/config.h`), and the robot reports `kame32` as its network name. Use **Check Wi-Fi status** after reconnecting over BLE. The page
 has eight sliders and a STOP button. Use it on a trusted local network, where
 devices that can reach the ESP32 can use the servo controls.
 

@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <ESPmDNS.h>
 #include <Preferences.h>
 #include <Adafruit_PWMServoDriver.h>
 #include <Adafruit_SSD1306.h>
@@ -609,6 +610,7 @@ void serveWifi(void *) {
     bool configured = canSave && preferences.getBytesLength("settings-v1") == sizeof(saved) &&
         preferences.getBytes("settings-v1", &saved, sizeof(saved)) == sizeof(saved) && validWifiSettings(saved);
     WiFi.persistent(false);
+    WiFi.setHostname(config::Hostname);
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     if (configured) WiFi.begin(saved.ssid, saved.password);
@@ -728,10 +730,16 @@ void serveWifi(void *) {
         }
         const IPAddress ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP() : IPAddress();
         if (ip != lastIp) {
-            if (lastIp != IPAddress()) server.stop();
+            if (lastIp != IPAddress()) {
+                server.stop();
+                MDNS.end();
+            }
             if (ip != IPAddress()) {
                 server.begin();
-                Serial.printf("Wi-Fi servo control: http://%s/\n", ip.toString().c_str());
+                if (MDNS.begin(config::Hostname)) MDNS.addService("http", "tcp", 80);
+                else Serial.println("ERR mDNS");
+                Serial.printf("Wi-Fi servo control: http://%s/ or http://%s.local/\n",
+                              ip.toString().c_str(), config::Hostname);
             }
             lastIp = ip;
         }
