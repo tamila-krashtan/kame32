@@ -61,6 +61,7 @@ uint16_t distanceMm = 0;
 uint32_t lastRange = 0;
 uint32_t batteryMv = 0;
 bool batteryValid = false;
+std::atomic<uint32_t> webBatteryMv{0}; // copy for the web task; 0 = unavailable
 NimBLECharacteristic *tx;
 bool pcaReady = false, displayReady = false, active = false;
 uint16_t pulses[16] = {};
@@ -316,6 +317,7 @@ void updateBattery() {
             (1.0f + static_cast<float>(config::BatteryTopOhms) / config::BatteryBottomOhms) *
             config::BatteryCalibration + 0.5f);
         batteryValid = !clipped;
+        webBatteryMv = batteryValid ? batteryMv : 0;
         sumMv = 0;
         samples = 0;
         clipped = false;
@@ -617,6 +619,17 @@ void serveWifi(void *) {
         server.send(200, "text/html; charset=utf-8", renderServoPage(webLimits, calibration));
     };
     server.on("/", HTTP_GET, [&] { servePage(false); });
+    server.on("/status", HTTP_GET, [&] {
+        char body[80];
+        const uint32_t mv = webBatteryMv.load();
+        if (!config::BatteryEnabled) snprintf(body, sizeof(body), "{\"battery\":\"disabled\"}");
+        else if (!mv) snprintf(body, sizeof(body), "{\"battery\":\"unavailable\"}");
+        else snprintf(body, sizeof(body), "{\"batteryMv\":%lu,\"lowMv\":%lu,\"cells\":%u}",
+                      static_cast<unsigned long>(mv), static_cast<unsigned long>(config::BatteryLowMv),
+                      static_cast<unsigned>(config::BatteryCells));
+        server.sendHeader("Cache-Control", "no-store");
+        server.send(200, "application/json", body);
+    });
     server.on("/limits", HTTP_GET, [&] { servePage(true); });
     const auto submit = [&](WebCommand command) {
         if (server.header("X-Kame32-Control") != "1") {

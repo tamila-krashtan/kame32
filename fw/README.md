@@ -127,8 +127,11 @@ Configure `BatteryEnabled`, `BatteryPin`, `BatteryTopOhms`, `BatteryBottomOhms`
 and `BatteryCalibration` in `include/config.h` to match the hardware.
 
 One calibrated ADC sample is taken every 25 ms, and eight samples are averaged
-for a voltage update about every 200 ms. The OLED shows volts; `BATTERY` returns
-millivolts. Before the first average or when an ADC sample reaches the configured
+for a voltage update about every 200 ms. The OLED and the servo web page show
+volts (the page also shows an approximate charge percentage from a typical
+Li-ion cell curve using `BatteryCells`, refreshes every 3 s and warns below
+`BatteryLowMv`, 7.4 V); the voltage sags under servo load, so read it at rest;
+`BATTERY` returns millivolts; `GET /status` returns JSON. Before the first average or when an ADC sample reaches the configured
 2.4 V measurement ceiling, the reading is unavailable. A disconnected battery
 with a fitted divider reads near zero. Set `BatteryEnabled = false` without
 sensing hardware. No charge percentage or low-voltage cutoff is implemented.

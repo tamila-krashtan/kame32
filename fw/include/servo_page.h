@@ -18,12 +18,13 @@ nav{margin-bottom:1rem}a{color:#23654e}
 #save{background:#23654e;margin-top:1rem}
 .gaits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.75rem 0}
 .gaits button{background:#23654e}
+#battery{font-weight:700;font-variant-numeric:tabular-nums}#battery.low{color:#962b34}
 @media(max-width:420px){.bounds{grid-template-columns:1fr;gap:0}}
 </style><main>
 )HTML";
 
 constexpr char ServoPageStart[] = R"HTML(<h1>Kame32 Servo Control</h1>
-<nav><a href="/limits">Servo limits</a></nav><button id="stop">STOP · Release servos</button>
+<nav><a href="/limits">Servo limits</a></nav><p id="battery" aria-live="polite">Battery: …</p><button id="stop">STOP · Release servos</button>
 <div class="gaits"><button data-gait="home">Home</button><button data-gait="walk">Walk</button>
 <button data-gait="left">Turn left</button><button data-gait="right">Turn right</button>
 <button data-gait="jump">Jump</button></div>
@@ -121,6 +122,36 @@ document.querySelectorAll('button[data-gait]').forEach(button => button.onclick 
   gaitPending = button.dataset.gait;
   flush();
 });
+const battery = document.querySelector('#battery');
+// Typical resting Li-ion/LiPo cell voltage (mV) vs charge (%); interpolated.
+const chargeTable = [[4200,100],[4150,95],[4110,90],[4080,85],[4020,80],[3980,75],[3950,70],
+  [3910,65],[3870,60],[3850,55],[3840,50],[3820,45],[3800,40],[3790,35],[3770,30],[3750,25],
+  [3730,20],[3710,15],[3690,10],[3610,5],[3270,0]];
+function chargePercent(cellMv) {
+  if (cellMv >= chargeTable[0][0]) return 100;
+  for (let i = 1; i < chargeTable.length; i++) {
+    const [mv, pct] = chargeTable[i], [mvHi, pctHi] = chargeTable[i - 1];
+    if (cellMv >= mv) return Math.round(pct + (pctHi - pct) * (cellMv - mv) / (mvHi - mv));
+  }
+  return 0;
+}
+async function updateBattery() {
+  try {
+    const response = await fetch('/status', {cache: 'no-store', signal: AbortSignal.timeout(1500)});
+    const state = await response.json();
+    const low = state.batteryMv !== undefined && state.batteryMv < state.lowMv;
+    battery.textContent = state.batteryMv !== undefined
+      ? `Battery: ${(state.batteryMv / 1000).toFixed(2)} V · ~${chargePercent(state.batteryMv / state.cells)}%` +
+        `${low ? ' · low, charge soon' : ''}`
+      : `Battery: ${state.battery === 'disabled' ? 'not measured' : 'reading unavailable'}`;
+    battery.classList.toggle('low', low);
+  } catch {
+    battery.textContent = 'Battery: no connection';
+    battery.classList.remove('low');
+  }
+}
+updateBattery();
+setInterval(updateBattery, 3000);
 setInterval(async () => {
   if (!holding || busy || document.hidden) return;
   busy = true;

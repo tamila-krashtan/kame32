@@ -24,6 +24,8 @@ constexpr float BatteryCalibration = 1.0f; // multimeter voltage / reported volt
 constexpr uint32_t BatterySampleMs = 25;
 constexpr uint8_t BatterySamples = 8;
 constexpr uint32_t BatteryAdcLimitMv = 2400; // conservative measurement ceiling
+constexpr uint8_t BatteryCells = 2; // series cells, for the web page charge estimate
+constexpr uint32_t BatteryLowMv = 7400; // web page warning, 3.7 V per cell (~13% charge)
 static_assert(BatteryTopOhms > 0 && BatteryBottomOhms > 0 && BatterySamples > 0);
 static_assert(BatteryCalibration > 0 && BatterySampleMs > 0);
 struct ServoLocation {
