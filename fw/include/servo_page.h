@@ -16,6 +16,9 @@ nav{margin-bottom:1rem}a{color:#23654e}
 .bounds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
 .bounds label{border:0;padding:.25rem 0 .65rem}.bounds input{font:inherit}
 #save{background:#23654e;margin-top:1rem}
+.wide{grid-column:1/-1}.check{display:flex;align-items:center;gap:.4rem;padding-top:1.4rem}
+.check input{width:auto;margin:0}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin-top:.5rem}
+.actions button{background:#55615b}
 .gaits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.75rem 0}
 .gaits button{background:#23654e}
 #battery{font-weight:700;font-variant-numeric:tabular-nums}#battery.low{color:#962b34}
@@ -24,7 +27,7 @@ nav{margin-bottom:1rem}a{color:#23654e}
 )HTML";
 
 constexpr char ServoPageStart[] = R"HTML(<h1>Kame32 Servo Control</h1>
-<nav><a href="/limits">Servo limits</a></nav><p id="battery" aria-live="polite">Battery: …</p><button id="stop">STOP · Release servos</button>
+<nav><a href="/limits">Servo limits</a> · <a href="/tune">Gait tuning</a></nav><p id="battery" aria-live="polite">Battery: …</p><button id="stop">STOP · Release servos</button>
 <div class="gaits"><button data-gait="home">Home</button><button data-gait="walk">Walk</button>
 <button data-gait="left">Turn left</button><button data-gait="right">Turn right</button>
 <button data-gait="jump">Jump</button></div>
@@ -36,6 +39,54 @@ constexpr char LimitsPageStart[] = R"HTML(<h1>Servo limits</h1>
 <p>Set each servo’s minimum and maximum pulse width in µs.</p>
 <form id="limits"><section>
 )HTML";
+
+constexpr char TunePageStart[] = R"HTML(<h1>Gait tuning</h1>
+<nav><a href="/">Back to servo control</a></nav>
+<p>Trim shifts a servo's centre (about 11 µs per degree). Reverse flips its direction in gaits.
+Walk values are degrees from centre. Saved settings apply to running gaits immediately.</p>
+<form id="tune"><section>
+)HTML";
+
+constexpr char TunePageEnd[] = R"HTML(</section><button id="save">Save settings</button>
+<div class="actions"><button type="button" id="home">Home pose</button>
+<button type="button" id="reset">Restore defaults</button></div>
+<p id="status" role="status"></p></form></main><script>
+const form = document.querySelector('#tune');
+const status = document.querySelector('#status');
+const buttons = form.querySelectorAll('button');
+async function post(path, body) {
+  buttons.forEach(b => b.disabled = true);
+  try {
+    const response = await fetch(path, {method: 'POST', headers: {'X-Kame32-Control': '1'}, body});
+    return response;
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  status.textContent = 'Saving…';
+  try {
+    const response = await post('/tune', new URLSearchParams(new FormData(form)));
+    status.textContent = await response.text();
+  } catch {
+    status.textContent = 'Connection lost. Reload this page to check the saved settings.';
+  }
+});
+document.querySelector('#home').onclick = async () => {
+  try {
+    const response = await post('/gait', 'home');
+    status.textContent = response.ok ? 'Moving to home pose. Outputs release after 2 s.' : 'Home failed.';
+  } catch { status.textContent = 'Connection lost.'; }
+};
+document.querySelector('#reset').onclick = async () => {
+  if (!confirm('Restore default trims and walk settings?')) return;
+  try {
+    const response = await post('/tune', 'reset=1');
+    if (response.ok) location.reload(); else status.textContent = await response.text();
+  } catch { status.textContent = 'Connection lost.'; }
+};
+</script></html>)HTML";
 
 constexpr char LimitsPageEnd[] = R"HTML(</section><button id="save">Save limits</button>
 <p id="status" role="status"></p></form></main><script>

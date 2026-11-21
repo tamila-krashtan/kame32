@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <math.h>
 
-// Gaits ported from ../code/lib/Kame/kame.cpp (home, walk, turnL, turnR).
+// Gaits ported from ../code/lib/Kame/kame.cpp (home, walk, turn, jump).
 // Angles are in degrees with 90 = servo centre. Index order follows the
 // original Kame numbering, mapped to channels by config::GaitServos.
 namespace gait {
@@ -31,20 +31,51 @@ constexpr Keyframe JumpFrames[] = {
     {HomePose, 0, 0},
 };
 
-struct Wave {
-    float offset, amplitude, phase;
-    uint8_t periodDivider; // 1 = gait period, 2 = half period
+// Settings adjustable on the /tune web page and saved in flash.
+// Walk values are degrees (Kame::walk names in brackets); periods are ms.
+struct Tuning {
+    int16_t trimUs[Count];   // centre correction per servo
+    int8_t direction[Count]; // 1 or -1
+    int16_t walkHeight;      // knee bend from centre [hi]; Home uses 35
+    int16_t walkStride;      // hip swing amplitude [x_amp]
+    int16_t walkLift;        // knee lift amplitude [z_amp]
+    int16_t walkSpread;      // hip splay from centre [ap]
+    int16_t walkFront;       // front/back hip shift [front_x]
+    int16_t walkPeriodMs;    // one full step cycle
+    int16_t turnPeriodMs;
 };
 
-// Kame::walk: x_amp 15, z_amp 20, ap 20, front_x 12. WalkHeight was 10 in the
-// original (body close to the ground); Home uses 35.
-constexpr float WalkHeight = 25;
-constexpr Wave WalkWaves[Count] = {
-    {90 + 20 - 12, 15, 90, 1},      {90 - 20 + 12, 15, 90, 1},
-    {90 - WalkHeight, 20, 270, 2},  {90 + WalkHeight, 20, 90, 2},
-    {90 - 20 - 12, 15, 270, 1},     {90 + 20 + 12, 15, 270, 1},
-    {90 + WalkHeight, 20, 90, 2},   {90 - WalkHeight, 20, 270, 2},
+struct Field {
+    const char *name, *label;
+    int16_t Tuning::*member;
+    int16_t minimum, maximum;
 };
+constexpr int16_t MaxTrimUs = 300;
+constexpr Field TuningFields[] = {
+    {"walk-height", "Walk height (°)", &Tuning::walkHeight, 0, 60},
+    {"walk-stride", "Stride (°)", &Tuning::walkStride, 0, 40},
+    {"walk-lift", "Step lift (°)", &Tuning::walkLift, 0, 45},
+    {"walk-spread", "Leg spread (°)", &Tuning::walkSpread, 0, 45},
+    {"walk-front", "Front/back shift (°)", &Tuning::walkFront, -30, 30},
+    {"walk-period", "Walk step time (ms)", &Tuning::walkPeriodMs, 300, 3000},
+    {"turn-period", "Turn step time (ms)", &Tuning::turnPeriodMs, 300, 3000},
+};
+
+inline bool valid(const Tuning &t) {
+    for (uint8_t i = 0; i < Count; ++i) {
+        if (t.trimUs[i] < -MaxTrimUs || t.trimUs[i] > MaxTrimUs) return false;
+        if (t.direction[i] != 1 && t.direction[i] != -1) return false;
+    }
+    for (const auto &field : TuningFields) {
+        const int16_t value = t.*field.member;
+        if (value < field.minimum || value > field.maximum) return false;
+    }
+    return true;
+}
+
+// Kame::walk phases; knees run at half the period.
+constexpr float WalkPhases[Count] = {90, 90, 270, 90, 270, 270, 90, 270};
+constexpr uint8_t WalkDividers[Count] = {1, 1, 2, 2, 1, 1, 2, 2};
 
 // Kame::turnR / Kame::turnL: x_amp 15, z_amp 15, ap 15, hi 23.
 constexpr float TurnOffsets[Count] = {90 + 15, 90 - 15, 90 - 23, 90 + 23,
@@ -60,14 +91,19 @@ inline float wave(float offset, float amplitude, float phaseDeg, uint32_t elapse
 
 // Fills angles for a periodic gait. update[i] is false for servos that keep
 // their previous position this tick (walk lifts diagonal knees alternately).
-inline bool periodic(Mode mode, uint32_t elapsedMs, uint32_t periodMs, float angles[Count], bool update[Count]) {
+inline bool periodic(Mode mode, uint32_t elapsedMs, const Tuning &t, float angles[Count], bool update[Count]) {
+    const uint32_t periodMs = mode == Mode::Walk ? t.walkPeriodMs : t.turnPeriodMs;
     if (periodMs < 2) return false;
     switch (mode) {
         case Mode::Walk: {
+            const float spread = t.walkSpread, front = t.walkFront, height = t.walkHeight;
+            const float offsets[Count] = {90 + spread - front, 90 - spread + front, 90 - height, 90 + height,
+                                          90 - spread - front, 90 + spread + front, 90 + height, 90 - height};
             const bool secondHalf = (elapsedMs / (periodMs / 2)) % 2;
             for (uint8_t i = 0; i < Count; ++i) {
-                const auto &w = WalkWaves[i];
-                angles[i] = wave(w.offset, w.amplitude, w.phase, elapsedMs, periodMs / w.periodDivider);
+                const bool knee = WalkDividers[i] == 2;
+                angles[i] = wave(offsets[i], knee ? t.walkLift : t.walkStride, WalkPhases[i], elapsedMs,
+                                 periodMs / WalkDividers[i]);
             }
             update[0] = update[1] = update[4] = update[5] = true;
             update[3] = update[6] = !secondHalf;

@@ -101,6 +101,37 @@ struct LimitsRequest {
     TaskHandle_t requester;
 };
 
+gait::Tuning defaultTuning() {
+    gait::Tuning tuning{};
+    for (uint8_t i = 0; i < gait::Count; ++i) {
+        tuning.trimUs[i] = config::GaitServos[i].trimUs;
+        tuning.direction[i] = config::GaitServos[i].direction;
+    }
+    tuning.walkHeight = config::GaitWalkHeight;
+    tuning.walkStride = config::GaitWalkStride;
+    tuning.walkLift = config::GaitWalkLift;
+    tuning.walkSpread = config::GaitWalkSpread;
+    tuning.walkFront = config::GaitWalkFront;
+    tuning.walkPeriodMs = config::GaitWalkPeriodMs;
+    tuning.turnPeriodMs = config::GaitTurnPeriodMs;
+    return tuning;
+}
+constexpr char TuningKey[] = "tuning-v1";
+gait::Tuning gaitTuning = defaultTuning();
+struct TuningRequest {
+    gait::Tuning tuning;
+    TaskHandle_t requester;
+};
+QueueHandle_t tuningRequests;
+
+// Uses the "servo" namespace opened by loadServoLimits().
+void loadTuning() {
+    gait::Tuning saved{};
+    if (!canSaveLimits || servoPreferences.getBytesLength(TuningKey) != sizeof(saved) ||
+        servoPreferences.getBytes(TuningKey, &saved, sizeof(saved)) != sizeof(saved) || !gait::valid(saved)) return;
+    gaitTuning = saved;
+}
+
 bool pulsesChanged = false;
 uint32_t lastCommand = 0;
 bool startupLedPending = false;
@@ -143,6 +174,20 @@ void processLimitsRequest() {
                     break;
                 }
             }
+            status = 200;
+        }
+    }
+    xTaskNotify(request.requester, status, eSetValueWithOverwrite);
+}
+
+void processTuningRequest() {
+    TuningRequest request;
+    if (!tuningRequests || xQueueReceive(tuningRequests, &request, 0) != pdTRUE) return;
+    uint32_t status = 503;
+    if (!otaPartition && canSaveLimits) {
+        status = 500;
+        if (servoPreferences.putBytes(TuningKey, &request.tuning, sizeof(gait::Tuning)) == sizeof(gait::Tuning)) {
+            gaitTuning = request.tuning; // running gaits pick this up on the next tick
             status = 200;
         }
     }
@@ -347,10 +392,9 @@ void enableOutputs(bool fromWeb = false) {
 }
 
 uint16_t gaitPulse(uint8_t index, float angle) {
-    const auto &servo = config::GaitServos[index];
-    const float us = config::GaitCenterUs + servo.trimUs + servo.direction * (angle - 90.0f) *
-        (config::MaxPulseUs - config::MinPulseUs) / 180.0f;
-    const auto &limit = servoLimits.channel[servo.servo.channel];
+    const float us = config::GaitCenterUs + gaitTuning.trimUs[index] + gaitTuning.direction[index] *
+        (angle - 90.0f) * (config::MaxPulseUs - config::MinPulseUs) / 180.0f;
+    const auto &limit = servoLimits.channel[config::GaitServos[index].servo.channel];
     return constrain(lroundf(us), static_cast<long>(limit.minimum), static_cast<long>(limit.maximum));
 }
 
@@ -381,10 +425,9 @@ bool gaitTick() {
         }
         return true;
     }
-    const uint32_t period = gaitMode == gait::Mode::Walk ? config::GaitWalkPeriodMs : config::GaitTurnPeriodMs;
     float angles[gait::Count];
     bool update[gait::Count];
-    if (!gait::periodic(gaitMode, elapsed, period, angles, update)) return false;
+    if (!gait::periodic(gaitMode, elapsed, gaitTuning, angles, update)) return false;
     for (uint8_t i = 0; i < gait::Count; ++i) {
         if (update[i] && !writeServo(config::GaitServos[i].servo.channel, gaitPulse(i, angles[i]))) return false;
     }
@@ -546,19 +589,20 @@ class WifiCallbacks : public NimBLECharacteristicCallbacks {
     }
 };
 
+constexpr struct {
+    const char *name;
+    config::ServoLocation servos[2];
+} PageLegs[] = {
+    {"Left front", {config::LFC, config::LFF}},
+    {"Right front", {config::RFC, config::RFF}},
+    {"Left back", {config::LBC, config::LBF}},
+    {"Right back", {config::RBC, config::RBF}},
+};
+
 String renderServoPage(const ServoLimits &limits, bool calibration) {
     String page(ServoPageHead);
     page += calibration ? LimitsPageStart : ServoPageStart;
-    constexpr struct {
-        const char *name;
-        config::ServoLocation servos[2];
-    } legs[] = {
-        {"Left front", {config::LFC, config::LFF}},
-        {"Right front", {config::RFC, config::RFF}},
-        {"Left back", {config::LBC, config::LBF}},
-        {"Right back", {config::RBC, config::RBF}},
-    };
-    for (const auto &leg : legs) {
+    for (const auto &leg : PageLegs) {
         page += "<fieldset><legend>";
         page += leg.name;
         page += "</legend>";
@@ -592,6 +636,56 @@ String renderServoPage(const ServoLimits &limits, bool calibration) {
     return page;
 }
 
+int gaitIndex(uint8_t channel) {
+    for (uint8_t i = 0; i < gait::Count; ++i)
+        if (config::GaitServos[i].servo.channel == channel) return i;
+    return -1;
+}
+
+String renderTunePage(const gait::Tuning &tuning) {
+    String page(ServoPageHead);
+    page += TunePageStart;
+    char controls[400];
+    for (const auto &leg : PageLegs) {
+        page += "<fieldset><legend>";
+        page += leg.name;
+        page += "</legend>";
+        for (const auto &servo : leg.servos) {
+            const int i = gaitIndex(servo.channel);
+            if (i < 0) continue;
+            snprintf(controls, sizeof(controls),
+                     "<div>%s</div><div class=bounds>"
+                     "<label>Trim µs<input type=number name=%s-trim aria-label='%s centre trim' "
+                     "min=%d max=%d value=%d required></label>"
+                     "<label class=check><input type=checkbox name=%s-rev aria-label='%s reverse'%s> Reverse"
+                     "</label></div>",
+                     servo.name, servo.name, servo.name, -gait::MaxTrimUs, gait::MaxTrimUs, tuning.trimUs[i],
+                     servo.name, servo.name, tuning.direction[i] < 0 ? " checked" : "");
+            page += controls;
+        }
+        page += "</fieldset>";
+    }
+    page += "<fieldset class=wide><legend>Walk and turn</legend><div class=bounds>";
+    for (const auto &field : gait::TuningFields) {
+        snprintf(controls, sizeof(controls),
+                 "<label>%s<input type=number name=%s min=%d max=%d value=%d required></label>",
+                 field.label, field.name, field.minimum, field.maximum, tuning.*field.member);
+        page += controls;
+    }
+    page += "</div></fieldset>";
+    page += TunePageEnd;
+    return page;
+}
+
+bool intField(const String &value, int minimum, int maximum, int16_t &out) {
+    if (value.isEmpty() || value.length() > 6) return false;
+    char *end;
+    const long parsed = strtol(value.c_str(), &end, 10);
+    if (*end || parsed < minimum || parsed > maximum) return false;
+    out = static_cast<int16_t>(parsed);
+    return true;
+}
+
 unsigned limitField(const String &value) {
     if (value.isEmpty() || value.length() > 4) return 0;
     unsigned pulse = 0;
@@ -604,6 +698,7 @@ unsigned limitField(const String &value) {
 
 void serveWifi(void *) {
     ServoLimits webLimits = servoLimits;
+    gait::Tuning webTuning = gaitTuning;
     Preferences preferences;
     const bool canSave = preferences.begin("wifi-sta", false);
     WifiSettings saved{};
@@ -676,6 +771,47 @@ void serveWifi(void *) {
             server.send(200, "text/plain", "Servo limits saved.");
         } else {
             server.send(status, "text/plain", "Limits could not be saved. Try again.");
+        }
+    });
+    server.on("/tune", HTTP_GET, [&] {
+        server.sendHeader("Cache-Control", "no-store");
+        server.send(200, "text/html; charset=utf-8", renderTunePage(webTuning));
+    });
+    server.on("/tune", HTTP_POST, [&] {
+        if (server.header("X-Kame32-Control") != "1") {
+            server.send(403, "text/plain", "Request rejected.");
+            return;
+        }
+        TuningRequest request{defaultTuning(), xTaskGetCurrentTaskHandle()};
+        if (server.arg("reset") != "1") {
+            for (uint8_t i = 0; i < gait::Count; ++i) {
+                const char *name = config::GaitServos[i].servo.name;
+                if (!intField(server.arg(String(name) + "-trim"), -gait::MaxTrimUs, gait::MaxTrimUs,
+                              request.tuning.trimUs[i])) {
+                    server.send(400, "text/plain", String(name) + ": trim must be -300 to 300 µs.");
+                    return;
+                }
+                request.tuning.direction[i] = server.hasArg(String(name) + "-rev") ? -1 : 1;
+            }
+            for (const auto &field : gait::TuningFields) {
+                if (!intField(server.arg(field.name), field.minimum, field.maximum, request.tuning.*field.member)) {
+                    server.send(400, "text/plain", String(field.label) + ": enter " + field.minimum + " to " +
+                                field.maximum + ".");
+                    return;
+                }
+            }
+        }
+        if (!tuningRequests || xQueueSend(tuningRequests, &request, 0) != pdTRUE) {
+            server.send(503, "text/plain", "Settings could not be saved. Try again.");
+            return;
+        }
+        uint32_t status;
+        xTaskNotifyWait(0, UINT32_MAX, &status, portMAX_DELAY);
+        if (status == 200) {
+            webTuning = request.tuning;
+            server.send(200, "text/plain", "Saved. Running gaits use it now; press Home to see trims.");
+        } else {
+            server.send(status, "text/plain", "Settings could not be saved. Try again.");
         }
     });
     server.on("/servo", HTTP_POST, [&] {
@@ -762,6 +898,7 @@ void setup() {
     startupLed(0, 0, config::StartupLedBrightness);
     Serial.begin(115200);
     loadServoLimits();
+    loadTuning();
     if (config::BatteryEnabled) {
         pinMode(config::BatteryPin, INPUT);
         analogReadResolution(12);
@@ -837,6 +974,7 @@ void setup() {
     }
     webCommands = xQueueCreate(8, sizeof(WebCommand));
     limitsRequests = xQueueCreate(1, sizeof(LimitsRequest));
+    tuningRequests = xQueueCreate(1, sizeof(TuningRequest));
     webControlAvailable = pcaReady;
     if (!webCommands || !wifiRequests || xTaskCreate(serveWifi, "servo-wifi", 8192, nullptr, 1, nullptr) != pdPASS) {
         Serial.println("ERR Wi-Fi worker");
@@ -850,6 +988,7 @@ void loop() {
         return;
     }
     processLimitsRequest();
+    processTuningRequest();
     if (startupLedPending && millis() - startupLedSince >= config::StartupLedHoldMs) {
         startupLed(0, 0, 0);
         startupLedPending = false;

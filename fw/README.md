@@ -76,12 +76,21 @@ The servo web page has **Home**, **Walk**, **Turn left**, **Turn right** and
   swings the back hips 60° from centre; narrow servo limits will clip it.
 - Gait positions are clamped to each servo's saved limits.
 
-The original Kame servo numbering is mapped to channels in
-`config::GaitServos` in `include/config.h`. For each servo, set `direction`
-to `-1` if it moves the wrong way and `trimUs` to correct the centre (about
-11 µs per degree). `GaitWalkPeriodMs` and `GaitTurnPeriodMs` set the step
-speed. Test new settings with the robot lifted off the ground: check Home
-first, then Walk and Turn.
+### Gait tuning page
+
+Open **Gait tuning** (`/tune`) from the servo page to adjust gaits without
+reflashing. Settings are saved in flash and apply to running gaits at once.
+
+- **Trim µs** (−300 to 300) shifts a servo's centre; about 11 µs per degree.
+  Press **Home pose** to see trim changes.
+- **Reverse** flips a servo's direction in gaits (not for sliders).
+- **Walk height**, **Stride**, **Step lift**, **Leg spread**, **Front/back
+  shift** (degrees) and **Walk/Turn step time** (ms) shape walking and turning.
+- **Restore defaults** returns to the values in `include/config.h`.
+
+Saved limits still apply: a gait position outside them is clamped. The
+original Kame servo numbering is mapped to channels by `config::GaitServos`
+in `include/config.h`, which also holds the defaults.
 
 ## Startup RGB LED
 

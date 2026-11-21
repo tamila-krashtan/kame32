@@ -60,7 +60,7 @@ constexpr uint16_t MaxPulseUs = 2500;
 //   (2)LFF (0)LFC  front  (1)RFC (3)RFF
 //   (6)LBF (4)LBC  back   (5)RBC (7)RBF
 // Angle 90 maps to 1500 µs + trimUs; one degree is about 11.1 µs.
-// Set direction to -1 for a servo that moves the wrong way in the home pose.
+// direction and trimUs are defaults; adjust them live on the /tune web page.
 struct GaitServo {
     ServoLocation servo;
     int8_t direction;
@@ -72,8 +72,14 @@ constexpr GaitServo GaitServos[] = {
 };
 static_assert(sizeof(GaitServos) / sizeof(GaitServos[0]) == 8);
 constexpr uint16_t GaitCenterUs = 1500;
-constexpr uint32_t GaitWalkPeriodMs = 650;  // one full step cycle
-constexpr uint32_t GaitTurnPeriodMs = 1000;
+// Walk/turn defaults (degrees, ms); also adjustable on /tune.
+constexpr int16_t GaitWalkHeight = 25;
+constexpr int16_t GaitWalkStride = 15;
+constexpr int16_t GaitWalkLift = 20;
+constexpr int16_t GaitWalkSpread = 20;
+constexpr int16_t GaitWalkFront = 12;
+constexpr int16_t GaitWalkPeriodMs = 650;  // one full step cycle
+constexpr int16_t GaitTurnPeriodMs = 1000;
 constexpr uint32_t GaitHomeMoveMs = 500;    // smooth move into the home pose
 constexpr uint32_t GaitTickMs = 20;
 constexpr uint16_t PwmHz = 50;
