@@ -6,12 +6,30 @@
 // Angles are in degrees with 90 = servo centre. Index order follows the
 // original Kame numbering, mapped to channels by config::GaitServos.
 namespace gait {
-enum class Mode : uint8_t { None, Home, Walk, TurnLeft, TurnRight };
+enum class Mode : uint8_t { None, Home, Walk, TurnLeft, TurnRight, Jump };
 
 constexpr uint8_t Count = 8;
 
 constexpr float HomePose[Count] = {90 + 20, 90 - 20, 90 - 35, 90 + 35,
                                    90 - 20, 90 + 20, 90 + 35, 90 - 35};
+
+// Kame::jump: crouch ("sentado"), then snap all legs to the leap pose
+// ("salto"), then back to home.
+constexpr float CrouchPose[Count] = {90 + 15, 90 - 15, 90 - 65, 90 + 65,
+                                     90 + 20, 90 - 20, 90 + 10, 90 - 10};
+constexpr float LeapPose[Count] = {90 + 20, 90 - 20, 90 - 35, 90 + 35,
+                                   90 - 60, 90 + 60, 90 + 35, 90 - 35};
+
+// A pose sequence: move linearly to pose over moveMs (0 = snap), then hold.
+struct Keyframe {
+    const float *pose;
+    uint16_t moveMs, holdMs;
+};
+constexpr Keyframe JumpFrames[] = {
+    {CrouchPose, 150, 200},
+    {LeapPose, 0, 100},
+    {HomePose, 0, 0},
+};
 
 struct Wave {
     float offset, amplitude, phase;
@@ -75,6 +93,7 @@ inline bool parse(const char *name, Mode &mode) {
     else if (strcmp(name, "walk") == 0) mode = Mode::Walk;
     else if (strcmp(name, "left") == 0) mode = Mode::TurnLeft;
     else if (strcmp(name, "right") == 0) mode = Mode::TurnRight;
+    else if (strcmp(name, "jump") == 0) mode = Mode::Jump;
     else return false;
     return true;
 }

@@ -25,7 +25,8 @@ nav{margin-bottom:1rem}a{color:#23654e}
 constexpr char ServoPageStart[] = R"HTML(<h1>Kame32 Servo Control</h1>
 <nav><a href="/limits">Servo limits</a></nav><button id="stop">STOP · Release servos</button>
 <div class="gaits"><button data-gait="home">Home</button><button data-gait="walk">Walk</button>
-<button data-gait="left">Turn left</button><button data-gait="right">Turn right</button></div>
+<button data-gait="left">Turn left</button><button data-gait="right">Turn right</button>
+<button data-gait="jump">Jump</button></div>
 <p id="status" aria-live="polite">Move a slider to set its pulse width.</p><section>
 )HTML";
 

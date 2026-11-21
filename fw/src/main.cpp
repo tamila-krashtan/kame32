@@ -9,6 +9,7 @@
 #include <Adafruit_VL53L0X.h>
 #include <esp_ota_ops.h>
 #include <atomic>
+#include <iterator>
 #include "config.h"
 #include "servo_page.h"
 #include "gait.h"
@@ -109,7 +110,9 @@ void startupLed(uint8_t red, uint8_t green, uint8_t blue) {
 char lastStatus[64] = "BOOT";
 gait::Mode gaitMode = gait::Mode::None;
 uint32_t gaitStart = 0, lastGaitTick = 0;
-uint16_t homeFrom[gait::Count] = {};
+uint8_t gaitFrame = 0;
+uint16_t gaitFrom[gait::Count] = {}; // pulses at the start of the current keyframe
+constexpr gait::Keyframe HomeFrames[] = {{gait::HomePose, config::GaitHomeMoveMs, 0}};
 
 void stopOutputs() {
     digitalWrite(config::OutputEnable, HIGH);
@@ -353,15 +356,26 @@ bool gaitTick() {
     const uint32_t now = millis();
     lastGaitTick = now;
     const uint32_t elapsed = now - gaitStart;
-    if (gaitMode == gait::Mode::Home) {
-        const float progress = config::GaitHomeMoveMs ? min(1.0f, float(elapsed) / config::GaitHomeMoveMs) : 1.0f;
+    if (gaitMode == gait::Mode::Home || gaitMode == gait::Mode::Jump) {
+        const bool home = gaitMode == gait::Mode::Home;
+        const gait::Keyframe *frames = home ? HomeFrames : gait::JumpFrames;
+        const size_t count = home ? std::size(HomeFrames) : std::size(gait::JumpFrames);
+        const auto &frame = frames[gaitFrame];
+        const float progress = frame.moveMs ? min(1.0f, float(elapsed) / frame.moveMs) : 1.0f;
         for (uint8_t i = 0; i < gait::Count; ++i) {
-            const uint16_t target = gaitPulse(i, gait::HomePose[i]);
-            const uint16_t pulse = homeFrom[i] ? lroundf(homeFrom[i] + (target - float(homeFrom[i])) * progress)
+            const uint16_t target = gaitPulse(i, frame.pose[i]);
+            const uint16_t pulse = gaitFrom[i] ? lroundf(gaitFrom[i] + (target - float(gaitFrom[i])) * progress)
                                                : target;
             if (!writeServo(config::GaitServos[i].servo.channel, pulse)) return false;
         }
-        if (progress >= 1.0f) gaitMode = gait::Mode::None; // hold the home pose
+        if (elapsed >= uint32_t(frame.moveMs) + frame.holdMs) {
+            if (++gaitFrame >= count) {
+                gaitMode = gait::Mode::None; // hold the last pose
+            } else {
+                for (uint8_t i = 0; i < gait::Count; ++i) gaitFrom[i] = pulses[config::GaitServos[i].servo.channel];
+                gaitStart = now;
+            }
+        }
         return true;
     }
     const uint32_t period = gaitMode == gait::Mode::Walk ? config::GaitWalkPeriodMs : config::GaitTurnPeriodMs;
@@ -376,8 +390,9 @@ bool gaitTick() {
 
 bool startGait(gait::Mode mode, bool fromWeb) {
     if (!pcaReady) return false;
-    for (uint8_t i = 0; i < gait::Count; ++i) homeFrom[i] = pulses[config::GaitServos[i].servo.channel];
+    for (uint8_t i = 0; i < gait::Count; ++i) gaitFrom[i] = pulses[config::GaitServos[i].servo.channel];
     gaitMode = mode;
+    gaitFrame = 0;
     gaitStart = millis();
     if (!gaitTick()) return false;
     enableOutputs(fromWeb);
@@ -448,7 +463,7 @@ void processCommand(const char *text) {
         }
     } else if (sscanf(text, "GAIT %7s %c", gaitName, &extra) == 1) {
         for (char *ch = gaitName; *ch; ++ch) *ch = tolower(static_cast<unsigned char>(*ch));
-        if (!gait::parse(gaitName, mode)) reply("ERR use GAIT HOME / WALK / LEFT / RIGHT");
+        if (!gait::parse(gaitName, mode)) reply("ERR use GAIT HOME / WALK / LEFT / RIGHT / JUMP");
         else if (!pcaReady) reply("ERR PCA9685 missing");
         else if (startGait(mode, false)) reply("OK GAIT");
     } else {

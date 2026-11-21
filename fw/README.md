@@ -60,16 +60,19 @@ release after two seconds without a keepalive. The PWM debug profile holds
 the last pulse widths until STOP. BLE and Wi-Fi share the same outputs, so
 use one controller at a time.
 
-## Gaits: home, walk, turn
+## Gaits: home, walk, turn, jump
 
-The servo web page has **Home**, **Walk**, **Turn left** and **Turn right**
-buttons. Over BLE, send `GAIT HOME`, `GAIT WALK`, `GAIT LEFT` or `GAIT RIGHT`
-to RX. The gaits are ported from `../code/lib/Kame/kame.cpp`.
+The servo web page has **Home**, **Walk**, **Turn left**, **Turn right** and
+**Jump** buttons. Over BLE, send `GAIT HOME`, `GAIT WALK`, `GAIT LEFT`,
+`GAIT RIGHT` or `GAIT JUMP` to RX. The gaits are ported from `../code/lib/Kame/kame.cpp`.
 
 - **Home** moves to the standing pose over 0.5 s and holds it. If outputs were
   off, it jumps straight there.
 - **Walk** and **Turn** run until Home, STOP, a slider/SET/Pose command, or
   the two-second timeout. Keep the page visible (or send PING over BLE).
+- **Jump** crouches over 150 ms, holds 200 ms, snaps all legs to the leap
+  pose, holds 100 ms, then snaps back to home and holds it. The leap pose
+  swings the back hips 60° from centre; narrow servo limits will clip it.
 - Gait positions are clamped to each servo's saved limits.
 
 The original Kame servo numbering is mapped to channels in
@@ -164,7 +167,7 @@ any nearby client can connect and command the servos. No Bluetooth Classic/SPP.
 | `PING` | Keep active outputs alive; response `OK PONG` |
 | `RANGE` | Read cached distance: `OK RANGE <n> mm`; ERR if disabled, missing/faulty, or unavailable; does not refresh servo timeout |
 | `BATTERY` | Read cached voltage: `OK BATTERY <n> mV`; ERR if disabled or unavailable; does not refresh servo timeout |
-| `GAIT HOME` / `WALK` / `LEFT` / `RIGHT` | Start a gait (see Gaits); response `OK GAIT` |
+| `GAIT HOME` / `WALK` / `LEFT` / `RIGHT` / `JUMP` | Start a gait (see Gaits); response `OK GAIT` |
 | `STOP` | Disable all outputs immediately when processed |
 
 Commands use physical PCA9685 channels 0–4 and 12–14 with PWM at 50 Hz.
