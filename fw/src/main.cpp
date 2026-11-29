@@ -63,6 +63,7 @@ uint32_t lastRange = 0;
 uint32_t batteryMv = 0;
 bool batteryValid = false;
 std::atomic<uint32_t> webBatteryMv{0}; // copy for the web task; 0 = unavailable
+std::atomic<uint8_t> webGait{0}; // running gait::Mode for the web task's /status
 NimBLECharacteristic *tx;
 bool pcaReady = false, displayReady = false, active = false;
 uint16_t pulses[16] = {};
@@ -151,6 +152,7 @@ void stopOutputs() {
     digitalWrite(config::OutputEnable, HIGH);
     webHolding = false;
     gaitMode = gait::Mode::None;
+    webGait = 0;
     if (pcaReady) {
         for (uint8_t i = 0; i < 16; ++i) pwm.setPWM(i, 0, 4096);
     }
@@ -717,13 +719,16 @@ void serveWifi(void *) {
     };
     server.on("/", HTTP_GET, [&] { servePage(false); });
     server.on("/status", HTTP_GET, [&] {
-        char body[80];
+        char body[112];
         const uint32_t mv = webBatteryMv.load();
-        if (!config::BatteryEnabled) snprintf(body, sizeof(body), "{\"battery\":\"disabled\"}");
-        else if (!mv) snprintf(body, sizeof(body), "{\"battery\":\"unavailable\"}");
-        else snprintf(body, sizeof(body), "{\"batteryMv\":%lu,\"lowMv\":%lu,\"cells\":%u}",
-                      static_cast<unsigned long>(mv), static_cast<unsigned long>(config::BatteryLowMv),
-                      static_cast<unsigned>(config::BatteryCells));
+        int used;
+        if (!config::BatteryEnabled) used = snprintf(body, sizeof(body), "{\"battery\":\"disabled\"");
+        else if (!mv) used = snprintf(body, sizeof(body), "{\"battery\":\"unavailable\"");
+        else used = snprintf(body, sizeof(body), "{\"batteryMv\":%lu,\"lowMv\":%lu,\"cells\":%u",
+                             static_cast<unsigned long>(mv), static_cast<unsigned long>(config::BatteryLowMv),
+                             static_cast<unsigned>(config::BatteryCells));
+        snprintf(body + used, sizeof(body) - used, ",\"gait\":\"%s\"}",
+                 gait::name(static_cast<gait::Mode>(webGait.load())));
         server.sendHeader("Cache-Control", "no-store");
         server.send(200, "application/json", body);
     });
@@ -1049,6 +1054,7 @@ void loop() {
         stopOutputs();
         reply("STOP timeout/disconnect");
     }
+    webGait = static_cast<uint8_t>(active ? gaitMode : gait::Mode::None);
     static uint32_t lastDisplay = 0;
     static uint32_t displayCycleStart = 0;
     if (displayReady && millis() - lastDisplay >= 250) {

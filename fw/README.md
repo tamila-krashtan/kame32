@@ -71,6 +71,9 @@ The servo web page has **Home**, **Walk**, **Turn left**, **Turn right** and
   off, it jumps straight there.
 - **Walk** and **Turn** run until Home, STOP, a slider/SET/Pose command, or
   the two-second timeout. Keep the page visible (or send PING over BLE).
+  On the web page the running Walk/Turn button is highlighted; press it again
+  to stop and go Home. `GET /status` reports the running gait as `"gait"`
+  (`none`, `home`, `walk`, `left`, `right` or `jump`).
 - **Jump** crouches over 150 ms, holds 200 ms, snaps all legs to the leap
   pose, holds 100 ms, then snaps back to home and holds it. The leap pose
   swings the back hips 60° from centre; narrow servo limits will clip it.

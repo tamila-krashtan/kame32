@@ -21,6 +21,7 @@ nav{margin-bottom:1rem}a{color:#23654e}
 .actions button{background:#55615b}
 .gaits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.75rem 0}
 .gaits button{background:#23654e}
+.gaits button[aria-pressed=true]{background:#e0a526;color:#182823;box-shadow:inset 0 0 0 3px #182823}
 #battery{font-weight:700;font-variant-numeric:tabular-nums}#battery.low{color:#962b34}
 @media(max-width:420px){.bounds{grid-template-columns:1fr;gap:0}}
 </style><main>
@@ -115,6 +116,15 @@ constexpr char ServoPageEnd[] = R"HTML(</section></main><script>
 const pending = new Map();
 const status = document.querySelector('#status');
 let busy = false, holding = false, stopPending = false, gaitPending = null;
+// Walk and turns run until stopped: highlight the running one; pressing it again goes Home.
+const gaitButtons = document.querySelectorAll('button[data-gait]');
+const continuousGaits = ['walk', 'left', 'right'];
+let activeGait = null, gaitChangedAt = 0;
+function showGait(gait) {
+  activeGait = continuousGaits.includes(gait) ? gait : null;
+  gaitButtons.forEach(b => b.setAttribute('aria-pressed', b.dataset.gait === activeGait));
+}
+showGait(null);
 
 async function send(path, body = '') {
   const response = await fetch(path, {method: 'POST', headers: {'X-Kame32-Control': '1'},
@@ -137,7 +147,8 @@ async function flush() {
         gaitPending = null;
         await send('/gait', gait);
         holding = true;
-        status.textContent = `Gait: ${gait}. Sliders do not follow gait positions.`;
+        status.textContent = gait === 'home' ? 'Moving to home pose.'
+          : `Gait: ${gait}. Press it again to stop. Sliders do not follow gait positions.`;
       } else {
         const [channel, {pulse, location}] = pending.entries().next().value;
         pending.delete(channel);
@@ -150,6 +161,7 @@ async function flush() {
     holding = false;
     pending.clear();
     gaitPending = null;
+    showGait(null);
     status.textContent = 'Command failed. Check the Wi-Fi connection and try again.';
   } finally {
     busy = false;
@@ -160,17 +172,23 @@ async function flush() {
 document.querySelectorAll('input[data-channel]').forEach(slider => slider.addEventListener('input', () => {
   slider.previousElementSibling.value = `${slider.value} µs`;
   pending.set(slider.dataset.channel, {pulse: slider.value, location: slider.dataset.location});
+  gaitPending = null;
+  showGait(null); // a slider move ends the gait on the robot
   flush();
 }));
 document.querySelector('#stop').onclick = () => {
   pending.clear();
   gaitPending = null;
+  showGait(null);
   stopPending = true;
   flush();
 };
-document.querySelectorAll('button[data-gait]').forEach(button => button.onclick = () => {
+gaitButtons.forEach(button => button.onclick = () => {
   pending.clear();
-  gaitPending = button.dataset.gait;
+  const gait = button.dataset.gait === activeGait ? 'home' : button.dataset.gait;
+  gaitPending = gait;
+  gaitChangedAt = Date.now();
+  showGait(gait);
   flush();
 });
 const battery = document.querySelector('#battery');
@@ -196,6 +214,9 @@ async function updateBattery() {
         `${low ? ' · low, charge soon' : ''}`
       : `Battery: ${state.battery === 'disabled' ? 'not measured' : 'reading unavailable'}`;
     battery.classList.toggle('low', low);
+    // Follow the robot's gait (it may have timed out or been changed over BLE), but not
+    // right after a local press, whose command may not have reached the robot yet.
+    if (!gaitPending && Date.now() - gaitChangedAt > 2000) showGait(state.gait);
   } catch {
     battery.textContent = 'Battery: no connection';
     battery.classList.remove('low');
@@ -203,11 +224,12 @@ async function updateBattery() {
 }
 updateBattery();
 setInterval(updateBattery, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateBattery(); });
 setInterval(async () => {
   if (!holding || busy || document.hidden) return;
   busy = true;
   try { await send('/hold'); }
-  catch { holding = false; }
+  catch { holding = false; showGait(null); }
   finally { busy = false; flush(); }
 }, 500);
 

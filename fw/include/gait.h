@@ -124,6 +124,18 @@ inline bool periodic(Mode mode, uint32_t elapsedMs, const Tuning &t, float angle
     }
 }
 
+// Inverse of parse(); "none" when no gait is running.
+inline const char *name(Mode mode) {
+    switch (mode) {
+        case Mode::Home: return "home";
+        case Mode::Walk: return "walk";
+        case Mode::TurnLeft: return "left";
+        case Mode::TurnRight: return "right";
+        case Mode::Jump: return "jump";
+        default: return "none";
+    }
+}
+
 inline bool parse(const char *name, Mode &mode) {
     if (strcmp(name, "home") == 0) mode = Mode::Home;
     else if (strcmp(name, "walk") == 0) mode = Mode::Walk;
