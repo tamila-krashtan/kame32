@@ -43,7 +43,10 @@ The app sends one eight-byte BLE write with response per pose and refreshes the
 active pose every 500 ms. Connection setup and writes
 have a five-second watchdog. Firmware independently releases outputs after two
 seconds without a pose refresh. Leaving the app disconnects BLE and releases outputs;
-returning requires a new connection and an explicit movement command. Connecting
+returning requires a new connection and an explicit movement command. Exception:
+if the Wi-Fi settings form is open (for example while copying the password from
+another app), leaving releases the outputs but keeps BLE connected for up to two
+minutes so the form can still be saved. Connecting
 sends an all-zero pose to release outputs. No pairing needed.
 
 Before testing with attached linkage, verify each servo's usable pulse range.

@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private Button wifiSetup, wifiRefresh, wifiOpen;
     private TextView wifiStatus;
     private Uri wifiPage;
+    private AlertDialog wifiDialog;
     private boolean ready, busy, scanning, holding;
     private TextView status, response;
     private LinearLayout devices;
@@ -294,7 +295,12 @@ public class MainActivity extends Activity {
                 password.setError("Use 8–63 printable ASCII characters, or leave blank for an open network");
                 return;
             }
-            if (!wifiSetup.isEnabled()) return;
+            if (!wifiSetup.isEnabled()) {
+                Toast.makeText(this, ready ? "Busy sending to Kame32. Try again in a moment."
+                        : "Kame32 is disconnected. Reconnect, then try again.", Toast.LENGTH_LONG).show();
+                if (!ready) dialog.dismiss();
+                return;
+            }
             byte[] key = keyText.getBytes(StandardCharsets.US_ASCII);
             byte[] credentials = Arrays.copyOf(name, name.length + key.length);
             System.arraycopy(key, 0, credentials, name.length, key.length);
@@ -313,6 +319,8 @@ public class MainActivity extends Activity {
             pump();
             dialog.dismiss();
         }));
+        dialog.setOnDismissListener(ignored -> { if (wifiDialog == dialog) wifiDialog = null; });
+        wifiDialog = dialog;
         dialog.show();
     }
 
@@ -582,7 +590,9 @@ public class MainActivity extends Activity {
         if (text.startsWith("WF ") || text.startsWith("IP ")) {
             wifiPage = text.startsWith("IP ") && text.substring(3).matches("[0-9.]+")
                     ? Uri.parse("http://" + text.substring(3) + "/") : null;
-            wifiStatus.setText(wifiPage == null ? "Wi-Fi • " + text.substring(3) : wifiPage.toString());
+            // Add the time so a repeated check visibly updates even when the answer hasn't changed.
+            String checked = " • checked " + new java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
+            wifiStatus.setText((wifiPage == null ? "Wi-Fi • " + text.substring(3) : "Wi-Fi connected • " + wifiPage) + checked);
             updateWifiControls();
             return;
         }
@@ -664,13 +674,15 @@ public class MainActivity extends Activity {
         @Override public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c) { notification(g,c.getValue()); }
     };
     private void disconnect(String message) {
-        stopScan();handler.removeCallbacks(timeout);handler.removeCallbacks(heartbeat);
+        stopScan();handler.removeCallbacks(timeout);handler.removeCallbacks(heartbeat);handler.removeCallbacks(backgroundDisconnect);
         otaPhase = OtaPhase.IDLE;
         otaCharacteristic = null;
         wifiCharacteristic = null;
         wifiPackets.clear();
         writingWifi = false;
         wifiPage = null;
+        // The Wi-Fi form can't send without a connection; close it so a stale one isn't left on screen.
+        if (wifiDialog != null) wifiDialog.dismiss();
         if (wifiStatus != null) wifiStatus.setText("Connect over BLE to set up Wi-Fi");
         ready=false;busy=false;holding=false;stopPending=false;
         cancelGesture();updatePwmButton();heldPose=pendingPose=null;poseCharacteristic=null;enable(false);
@@ -678,5 +690,19 @@ public class MainActivity extends Activity {
         if(old!=null) { try { old.disconnect();old.close(); } catch(SecurityException ignored) {} }
         connect.setText("Scan for Kame32");status.setText(message);devices.removeAllViews();
     }
-    @Override protected void onStop() { super.onStop();disconnect("Disconnected • outputs released"); }
+    // Leaving the app normally disconnects. While the Wi-Fi form is open (e.g. the user went to
+    // copy the password), release the servos but keep BLE for a while so the form still works.
+    private static final int WIFI_BACKGROUND_MS = 120000;
+    private final Runnable backgroundDisconnect = () -> disconnect("Disconnected • outputs released");
+    @Override protected void onStart() { super.onStart(); handler.removeCallbacks(backgroundDisconnect); }
+    @Override protected void onStop() {
+        super.onStop();
+        if (ready && wifiDialog != null && otaPhase == OtaPhase.IDLE) {
+            releaseOutputs();
+            handler.postDelayed(backgroundDisconnect, WIFI_BACKGROUND_MS);
+        } else {
+            disconnect("Disconnected • outputs released");
+        }
+    }
+    @Override protected void onDestroy() { disconnect("Disconnected • outputs released"); super.onDestroy(); }
 }
