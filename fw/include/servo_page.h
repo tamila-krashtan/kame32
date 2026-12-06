@@ -31,7 +31,7 @@ constexpr char ServoPageStart[] = R"HTML(<h1>Kame32 Servo Control</h1>
 <nav><a href="/limits">Servo limits</a> · <a href="/tune">Gait tuning</a></nav><p id="battery" aria-live="polite">Battery: …</p><button id="stop">STOP · Release servos</button>
 <div class="gaits"><button data-gait="home">Home</button><button data-gait="walk">Walk</button>
 <button data-gait="left">Turn left</button><button data-gait="right">Turn right</button>
-<button data-gait="jump">Jump</button></div>
+<button data-gait="jump">Jump</button><button data-gait="wave">Wave</button></div>
 <p id="status" aria-live="polite">Move a slider to set its pulse width.</p><section>
 )HTML";
 

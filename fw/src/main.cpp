@@ -405,16 +405,27 @@ bool gaitTick() {
     const uint32_t now = millis();
     lastGaitTick = now;
     const uint32_t elapsed = now - gaitStart;
-    if (gaitMode == gait::Mode::Home || gaitMode == gait::Mode::Jump) {
-        const bool home = gaitMode == gait::Mode::Home;
-        const gait::Keyframe *frames = home ? HomeFrames : gait::JumpFrames;
-        const size_t count = home ? std::size(HomeFrames) : std::size(gait::JumpFrames);
+    const gait::Keyframe *frames = nullptr;
+    size_t count = 0;
+    switch (gaitMode) {
+        case gait::Mode::Home: frames = HomeFrames; count = std::size(HomeFrames); break;
+        case gait::Mode::Jump: frames = gait::JumpFrames; count = std::size(gait::JumpFrames); break;
+        case gait::Mode::Wave: frames = gait::WaveFrames; count = std::size(gait::WaveFrames); break;
+        default: break;
+    }
+    if (frames) {
         const auto &frame = frames[gaitFrame];
         const float progress = frame.moveMs ? min(1.0f, float(elapsed) / frame.moveMs) : 1.0f;
         for (uint8_t i = 0; i < gait::Count; ++i) {
-            const uint16_t target = gaitPulse(i, frame.pose[i]);
-            const uint16_t pulse = gaitFrom[i] ? lroundf(gaitFrom[i] + (target - float(gaitFrom[i])) * progress)
-                                               : target;
+            uint16_t pulse;
+            if (frame.swing) {
+                const auto &swing = *frame.swing;
+                pulse = gaitPulse(i, gait::wave(frame.pose[i], swing.amplitudes[i], swing.phases[i], elapsed,
+                                                swing.periodMs));
+            } else {
+                const uint16_t target = gaitPulse(i, frame.pose[i]);
+                pulse = gaitFrom[i] ? lroundf(gaitFrom[i] + (target - float(gaitFrom[i])) * progress) : target;
+            }
             if (!writeServo(config::GaitServos[i].servo.channel, pulse)) return false;
         }
         if (elapsed >= uint32_t(frame.moveMs) + frame.holdMs) {
@@ -511,7 +522,7 @@ void processCommand(const char *text) {
         }
     } else if (sscanf(text, "GAIT %7s %c", gaitName, &extra) == 1) {
         for (char *ch = gaitName; *ch; ++ch) *ch = tolower(static_cast<unsigned char>(*ch));
-        if (!gait::parse(gaitName, mode)) reply("ERR use GAIT HOME / WALK / LEFT / RIGHT / JUMP");
+        if (!gait::parse(gaitName, mode)) reply("ERR use GAIT HOME / WALK / LEFT / RIGHT / JUMP / WAVE");
         else if (!pcaReady) reply("ERR PCA9685 missing");
         else if (startGait(mode, false)) reply("OK GAIT");
     } else {

@@ -2,11 +2,11 @@
 #include <Arduino.h>
 #include <math.h>
 
-// Gaits ported from ../code/lib/Kame/kame.cpp (home, walk, turn, jump).
+// Gaits ported from ../code/lib/Kame/kame.cpp (home, walk, turn, jump, wave).
 // Angles are in degrees with 90 = servo centre. Index order follows the
 // original Kame numbering, mapped to channels by config::GaitServos.
 namespace gait {
-enum class Mode : uint8_t { None, Home, Walk, TurnLeft, TurnRight, Jump };
+enum class Mode : uint8_t { None, Home, Walk, TurnLeft, TurnRight, Jump, Wave };
 
 constexpr uint8_t Count = 8;
 
@@ -20,15 +20,38 @@ constexpr float CrouchPose[Count] = {90 + 15, 90 - 15, 90 - 65, 90 + 65,
 constexpr float LeapPose[Count] = {90 + 20, 90 - 20, 90 - 35, 90 + 35,
                                    90 - 60, 90 + 60, 90 + 35, 90 - 35};
 
+// Servos oscillating around a keyframe's pose: pose + amplitude * sin(phase).
+struct Swing {
+    const float *amplitudes, *phases;
+    uint16_t periodMs;
+};
+
 // A pose sequence: move linearly to pose over moveMs (0 = snap), then hold.
+// With a swing, the servos instead oscillate around pose for moveMs.
 struct Keyframe {
     const float *pose;
     uint16_t moveMs, holdMs;
+    const Swing *swing = nullptr;
 };
 constexpr Keyframe JumpFrames[] = {
     {CrouchPose, 150, 200},
     {LeapPose, 0, 100},
     {HomePose, 0, 0},
+};
+
+// Kame::hello: crouch, wave the right front leg (hip and knee 90° apart) for
+// four 350 ms cycles, rise onto the back legs ("goingUp"), then go home.
+constexpr float WavePose[Count] = {90 + 15, 40, 90 - 65, 90,
+                                   90 + 20, 90 - 20, 90 + 10, 90 - 10};
+constexpr float WaveAmplitudes[Count] = {0, 50, 0, 50, 0, 0, 0, 0};
+constexpr float WavePhases[Count] = {0, 0, 0, 90, 0, 0, 0, 0};
+constexpr Swing WaveSwing = {WaveAmplitudes, WavePhases, 350};
+constexpr float RisePose[Count] = {160, 20, 90, 90, 90 - 20, 90 + 20, 90 + 10, 90 - 10};
+constexpr Keyframe WaveFrames[] = {
+    {CrouchPose, 150, 200},
+    {WavePose, 4 * 350, 0, &WaveSwing},
+    {RisePose, 500, 200},
+    {HomePose, 500, 0},
 };
 
 // Settings adjustable on the /tune web page and saved in flash.
@@ -132,6 +155,7 @@ inline const char *name(Mode mode) {
         case Mode::TurnLeft: return "left";
         case Mode::TurnRight: return "right";
         case Mode::Jump: return "jump";
+        case Mode::Wave: return "wave";
         default: return "none";
     }
 }
@@ -142,6 +166,7 @@ inline bool parse(const char *name, Mode &mode) {
     else if (strcmp(name, "left") == 0) mode = Mode::TurnLeft;
     else if (strcmp(name, "right") == 0) mode = Mode::TurnRight;
     else if (strcmp(name, "jump") == 0) mode = Mode::Jump;
+    else if (strcmp(name, "wave") == 0) mode = Mode::Wave;
     else return false;
     return true;
 }

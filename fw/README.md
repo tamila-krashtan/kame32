@@ -61,11 +61,11 @@ release after two seconds without a keepalive. The PWM debug profile holds
 the last pulse widths until STOP. BLE and Wi-Fi share the same outputs, so
 use one controller at a time.
 
-## Gaits: home, walk, turn, jump
+## Gaits: home, walk, turn, jump, wave
 
 The servo web page has **Home**, **Walk**, **Turn left**, **Turn right** and
-**Jump** buttons. Over BLE, send `GAIT HOME`, `GAIT WALK`, `GAIT LEFT`,
-`GAIT RIGHT` or `GAIT JUMP` to RX. The gaits are ported from `../code/lib/Kame/kame.cpp`.
+**Jump** and **Wave** buttons. Over BLE, send `GAIT HOME`, `GAIT WALK`, `GAIT LEFT`,
+`GAIT RIGHT`, `GAIT JUMP` or `GAIT WAVE` to RX. The gaits are ported from `../code/lib/Kame/kame.cpp`.
 
 - **Home** moves to the standing pose over 0.5 s and holds it. If outputs were
   off, it jumps straight there.
@@ -73,10 +73,15 @@ The servo web page has **Home**, **Walk**, **Turn left**, **Turn right** and
   the two-second timeout. Keep the page visible (or send PING over BLE).
   On the web page the running Walk/Turn button is highlighted; press it again
   to stop and go Home. `GET /status` reports the running gait as `"gait"`
-  (`none`, `home`, `walk`, `left`, `right` or `jump`).
+  (`none`, `home`, `walk`, `left`, `right`, `jump` or `wave`).
 - **Jump** crouches over 150 ms, holds 200 ms, snaps all legs to the leap
   pose, holds 100 ms, then snaps back to home and holds it. The leap pose
   swings the back hips 60° from centre; narrow servo limits will clip it.
+- **Wave** (`Kame::hello`) crouches like Jump, then waves the right front leg
+  for four 350 ms cycles (hip swings 50° around 50° off centre, knee 50°
+  around centre, a quarter cycle behind), rises onto the back legs over
+  0.5 s, holds 200 ms, and moves home over 0.5 s. The hip swing reaches
+  past 0°, so it is clipped by the servo limits.
 - Gait positions are clamped to each servo's saved limits.
 
 ### Gait tuning page
@@ -183,7 +188,7 @@ any nearby client can connect and command the servos. No Bluetooth Classic/SPP.
 | `PING` | Keep active outputs alive; response `OK PONG` |
 | `RANGE` | Read cached distance: `OK RANGE <n> mm`; ERR if disabled, missing/faulty, or unavailable; does not refresh servo timeout |
 | `BATTERY` | Read cached voltage: `OK BATTERY <n> mV`; ERR if disabled or unavailable; does not refresh servo timeout |
-| `GAIT HOME` / `WALK` / `LEFT` / `RIGHT` / `JUMP` | Start a gait (see Gaits); response `OK GAIT` |
+| `GAIT HOME` / `WALK` / `LEFT` / `RIGHT` / `JUMP` / `WAVE` | Start a gait (see Gaits); response `OK GAIT` |
 | `STOP` | Disable all outputs immediately when processed |
 
 Commands use physical PCA9685 channels 0–4 and 12–14 with PWM at 50 Hz.
