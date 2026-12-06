@@ -115,6 +115,7 @@ gait::Tuning defaultTuning() {
     tuning.walkFront = config::GaitWalkFront;
     tuning.walkPeriodMs = config::GaitWalkPeriodMs;
     tuning.turnPeriodMs = config::GaitTurnPeriodMs;
+    tuning.walkSteer = config::GaitWalkSteer;
     return tuning;
 }
 constexpr char TuningKey[] = "tuning-v1";
@@ -126,10 +127,13 @@ struct TuningRequest {
 QueueHandle_t tuningRequests;
 
 // Uses the "servo" namespace opened by loadServoLimits().
+// Settings saved before walkSteer was added are shorter; they load with the default steer.
 void loadTuning() {
-    gait::Tuning saved{};
-    if (!canSaveLimits || servoPreferences.getBytesLength(TuningKey) != sizeof(saved) ||
-        servoPreferences.getBytes(TuningKey, &saved, sizeof(saved)) != sizeof(saved) || !gait::valid(saved)) return;
+    gait::Tuning saved = defaultTuning();
+    if (!canSaveLimits) return;
+    const size_t length = servoPreferences.getBytesLength(TuningKey);
+    if (length != sizeof(saved) && length != offsetof(gait::Tuning, walkSteer)) return;
+    if (servoPreferences.getBytes(TuningKey, &saved, length) != length || !gait::valid(saved)) return;
     gaitTuning = saved;
 }
 

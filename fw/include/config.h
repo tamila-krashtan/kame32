@@ -80,6 +80,7 @@ constexpr int16_t GaitWalkSpread = 20;
 constexpr int16_t GaitWalkFront = 12;
 constexpr int16_t GaitWalkPeriodMs = 650;  // one full step cycle
 constexpr int16_t GaitTurnPeriodMs = 1000;
+constexpr int16_t GaitWalkSteer = 0;        // + = curve right, - = curve left
 constexpr uint32_t GaitHomeMoveMs = 500;    // smooth move into the home pose
 constexpr uint32_t GaitTickMs = 20;
 constexpr uint16_t PwmHz = 50;

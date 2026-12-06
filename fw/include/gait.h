@@ -66,6 +66,7 @@ struct Tuning {
     int16_t walkFront;       // front/back hip shift [front_x]
     int16_t walkPeriodMs;    // one full step cycle
     int16_t turnPeriodMs;
+    int16_t walkSteer;       // + = longer left stride (curves right), - = curves left
 };
 
 struct Field {
@@ -82,6 +83,7 @@ constexpr Field TuningFields[] = {
     {"walk-front", "Front/back shift (°)", &Tuning::walkFront, -30, 30},
     {"walk-period", "Walk step time (ms)", &Tuning::walkPeriodMs, 300, 3000},
     {"turn-period", "Turn step time (ms)", &Tuning::turnPeriodMs, 300, 3000},
+    {"walk-steer", "Walk steering (°, + = right)", &Tuning::walkSteer, -15, 15},
 };
 
 inline bool valid(const Tuning &t) {
@@ -122,10 +124,14 @@ inline bool periodic(Mode mode, uint32_t elapsedMs, const Tuning &t, float angle
             const float spread = t.walkSpread, front = t.walkFront, height = t.walkHeight;
             const float offsets[Count] = {90 + spread - front, 90 - spread + front, 90 - height, 90 + height,
                                           90 - spread - front, 90 + spread + front, 90 + height, 90 - height};
+            // Hips 0 and 4 are left, 1 and 5 right; steer shifts stride between the sides.
+            const float stride[Count] = {
+                fmaxf(0, t.walkStride + t.walkSteer), fmaxf(0, t.walkStride - t.walkSteer), 0, 0,
+                fmaxf(0, t.walkStride + t.walkSteer), fmaxf(0, t.walkStride - t.walkSteer), 0, 0};
             const bool secondHalf = (elapsedMs / (periodMs / 2)) % 2;
             for (uint8_t i = 0; i < Count; ++i) {
                 const bool knee = WalkDividers[i] == 2;
-                angles[i] = wave(offsets[i], knee ? t.walkLift : t.walkStride, WalkPhases[i], elapsedMs,
+                angles[i] = wave(offsets[i], knee ? t.walkLift : stride[i], WalkPhases[i], elapsedMs,
                                  periodMs / WalkDividers[i]);
             }
             update[0] = update[1] = update[4] = update[5] = true;
